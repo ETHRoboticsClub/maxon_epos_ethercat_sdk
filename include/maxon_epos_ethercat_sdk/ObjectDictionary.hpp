@@ -136,6 +136,9 @@
 
 #define OD_INDEX_JOINT_TORQUE_EST (0x3672)
 #define OD_INDEX_JOINT_VELOCITY_ACTUAL (0x606C)
+// HEJ "Joint velocity actual value" (AN0045 rev.04 p.39): velocity at the gear output
+// in mrpm, derived from the motor encoder and scaled by the gear ratio.
+#define OD_INDEX_MOTOR_ENCODER_JOINT_VELOCITY (0x34CA)
 #define OD_INDEX_JOINT_POSITION_ACTUAL (0x6064)
 #define OD_INDEX_JOINT_CURRENT_ACTUAL (0x30D1)
 // Instantaneous current; subindex 0x01 is the 50 Hz first-order low-pass average.
