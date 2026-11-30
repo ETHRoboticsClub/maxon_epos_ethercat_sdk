@@ -442,7 +442,7 @@ void Maxon::updateRead() {
       reading_.setActualJointVelocityRAW(txPdo.actualJointVelocity_);
       reading_.setActualJointCurrentRAW(txPdo.actualJointCurrent_);
       reading_.setEstJointTorqueRAW(txPdo.estJointTorque_);
-      // Motor temperature is on the cyclic PDO (10 objects total). Order MUST
+      // Motor temperature is on the cyclic PDO (9 objects total). Order MUST
       // match the TxPdoJVPT struct + the mapping array in
       // ConfigureParameters.cpp. Power-stage (psu) temperature was dropped from
       // the cyclic PDO (read via SDO if needed).
@@ -450,7 +450,6 @@ void Maxon::updateRead() {
       reading_.setMotorSensorPositionRAW(txPdo.motorSensorPosition_);
       reading_.setDemandedJointPositionRAW(txPdo.positionDemand_);
       reading_.setDemandedJointCurrentRAW(txPdo.currentDemand_);
-      reading_.setMotorEncoderJointVelocityRAW(txPdo.motorEncoderJointVelocity_);
       // reading_.setPsuTemperatureRAW(txPdo.temeperature_psu);  // psu temp off cyclic PDO
       // These diagnostics remain off the cyclic PDO (read via SDO if needed).
       // Their Reading getters return defaults (0) until read via SDO.

@@ -28,12 +28,13 @@ namespace maxon {
  * Maxon::readSIUnitSDO() reads that at start-up and complains if a drive on the
  * bus disagrees with the constant below.
  *
- * Note the resolution this implies: the velocity feedback cannot resolve
- * anything below ~3.8 rad/s, so it is close to useless as a measurement at
- * walking speed (peak true joint velocity in the chirp above was 0.96 rad/s).
- * 0x34CA (Reading::getMotorEncoderJointVelocity) is the same quantity in the
- * same unit (AN0045 rev.04 p.39) from the motor encoder through the gear: its
- * step is one motor-encoder increment per sample, divided by the gear ratio.
+ * Note the resolution this implies: 0x606C cannot resolve anything below
+ * ~3.8 rad/s, so it is close to useless as a measurement at walking speed
+ * (peak true joint velocity in the chirp above was 0.96 rad/s). The TxPDO
+ * therefore carries 0x34CA instead (Reading::getActualJointVelocity), the same
+ * quantity in the same unit (AN0045 rev.04 p.39) from the motor encoder
+ * through the gear: its step is one motor-encoder increment per sample,
+ * divided by the gear ratio.
  */
 constexpr double kJointVelocityMilliRpmToRadPerSec = 2.0 * M_PI / 60000.0;
 

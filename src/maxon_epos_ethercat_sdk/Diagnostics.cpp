@@ -62,6 +62,11 @@ std::string errorCodeToString(uint16_t code) {
     case 0x8280: return "EtherCAT PDO communication error";
     case 0x8281: return "EtherCAT SDO communication error";
     case 0x8611: return "Following error";
+    // EPOS4 Firmware Specification (2020-04, rel9415) 7.2.53 to 7.2.55: the drive ran
+    // out of computing resources and disabled itself; a Controlword fault reset clears it.
+    case 0xFF01: return "System overloaded error (not enough free resources to process new commands)";
+    case 0xFF02: return "Watchdog error (cyclic monitoring detected an invalid device status)";
+    case 0xFF0B: return "System peak overloaded error (not enough free resources to provide proper regulation)";
     default:
       return "unmapped code - see EPOS4 Firmware Specification ch.7 (Error Handling)";
   }

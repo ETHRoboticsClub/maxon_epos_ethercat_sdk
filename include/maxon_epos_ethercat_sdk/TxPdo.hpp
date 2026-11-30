@@ -97,19 +97,20 @@ struct TxPdoPVM {
 struct TxPdoJVPT {
   uint16_t statusword_;
   int32_t estJointTorque_;
-  int32_t actualJointVelocity_;
+  int32_t actualJointVelocity_;  // 0x34CA, mrpm at the gear output (motor encoder)
   int32_t actualJointPosition_;
   int32_t actualJointCurrent_;
-  // --- TxPDO is 10 objects: the 5 core feedbacks above, motor temperature
-  // (0x3201/0x02), the motor encoder position, the position and current
-  // loops' demands and the motor encoder's joint velocity. Struct order MUST
-  // match the mapping array in ConfigureParameters.cpp and the parse in
-  // Maxon.cpp::updateRead.
+  // --- TxPDO is 9 objects: the 5 core feedbacks above, motor temperature
+  // (0x3201/0x02), the motor encoder position and the position and current
+  // loops' demands. Struct order MUST match the mapping array in
+  // ConfigureParameters.cpp and the parse in Maxon.cpp::updateRead.
+  // The joint velocity is 0x34CA, not 0x606C: 0x606C moves in whole
+  // joint-encoder counts per 0.4 ms sample, and a tenth object (both mapped)
+  // runs the HEJ firmware out of computing time (0xFF0B).
   int16_t temeperature_motor;
   int32_t motorSensorPosition_;  // 0x60E4:01, motor encoder increments
   int32_t positionDemand_;       // 0x6062, the position controller's input, joint counts
   int32_t currentDemand_;        // 0x30D0, the current controller's set value, mA
-  int32_t motorEncoderJointVelocity_;  // 0x34CA, mrpm at the gear output
   // int16_t temeperature_psu;  // dropped from cyclic PDO (read via SDO if needed)
   // The remaining diagnostics stay off the cyclic PDO (read via SDO if needed):
   // int32_t velocityDemand;

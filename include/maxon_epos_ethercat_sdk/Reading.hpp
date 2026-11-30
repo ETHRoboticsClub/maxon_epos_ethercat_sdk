@@ -72,15 +72,13 @@ class NativeJvptSample final {
                    int32_t actualJointVelocityMilliRpm, int32_t estimatedJointTorqueMilliNm,
                    int32_t actualJointCurrentMilliA, int16_t motorTemperatureDeciC,
                    int32_t motorPositionCounts, int32_t positionDemandCounts,
-                   int32_t currentDemandMilliA, int32_t motorEncoderJointVelocityMilliRpm,
-                   ReadingTimePoint receivedAt)
+                   int32_t currentDemandMilliA, ReadingTimePoint receivedAt)
       : statusword_(statusword), actualJointPositionCounts_(actualJointPositionCounts),
         actualJointVelocityMilliRpm_(actualJointVelocityMilliRpm),
         estimatedJointTorqueMilliNm_(estimatedJointTorqueMilliNm),
         actualJointCurrentMilliA_(actualJointCurrentMilliA),
         motorTemperatureDeciC_(motorTemperatureDeciC), motorPositionCounts_(motorPositionCounts),
         positionDemandCounts_(positionDemandCounts), currentDemandMilliA_(currentDemandMilliA),
-        motorEncoderJointVelocityMilliRpm_(motorEncoderJointVelocityMilliRpm),
         receivedAt_(receivedAt) {}
 
   uint16_t statusword() const { return statusword_; }
@@ -92,7 +90,6 @@ class NativeJvptSample final {
   int32_t motorPositionCounts() const { return motorPositionCounts_; }
   int32_t positionDemandCounts() const { return positionDemandCounts_; }
   int32_t currentDemandMilliA() const { return currentDemandMilliA_; }
-  int32_t motorEncoderJointVelocityMilliRpm() const { return motorEncoderJointVelocityMilliRpm_; }
   ReadingTimePoint receivedAt() const { return receivedAt_; }
 
  private:
@@ -105,7 +102,6 @@ class NativeJvptSample final {
   int32_t motorPositionCounts_;
   int32_t positionDemandCounts_;
   int32_t currentDemandMilliA_;
-  int32_t motorEncoderJointVelocityMilliRpm_;
   ReadingTimePoint receivedAt_;
 };
 
@@ -136,10 +132,9 @@ class Reading {
   //Anydrive5 user unit get methods
 
   double getActualJointPosition() const;
-  double getActualJointVelocity() const;
   // 0x34CA: joint-side rad/s from the motor encoder through the gear, at motor-encoder
-  // resolution; 0x606C (getActualJointVelocity) moves in whole joint-encoder counts.
-  double getMotorEncoderJointVelocity() const;
+  // resolution (AN0045 rev.04 p.39). 0x606C, whole joint-encoder counts, is not mapped.
+  double getActualJointVelocity() const;
   double getEstJointTorque() const;
   double getActualJointCurrent() const;
 
@@ -206,8 +201,6 @@ class Reading {
 
   void setActualJointVelocityRAW(int32_t actualJointVelocity);
 
-  void setMotorEncoderJointVelocityRAW(int32_t velocity) { motorEncoderJointVelocity_ = velocity; }
-
   void setEstJointTorqueRAW(int32_t estJointTorque);
 
   void setActualJointCurrentRAW(int32_t actualJointCurrent);
@@ -246,7 +239,6 @@ class Reading {
   //Anydrive5 specific RAW reading variables
   int32_t actualJointPosition_{0};
   int32_t actualJointVelocity_{0};
-  int32_t motorEncoderJointVelocity_{0};
   int32_t estJointTorque_{0};
   int32_t actualJointCurrent_{0};
   int32_t motorSensorPosition_{0};
