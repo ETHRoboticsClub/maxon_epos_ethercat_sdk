@@ -31,9 +31,8 @@ namespace maxon {
  * Note the resolution this implies: the velocity feedback cannot resolve
  * anything below ~3.8 rad/s, so it is close to useless as a measurement at
  * walking speed (peak true joint velocity in the chirp above was 0.96 rad/s).
- * 0x34CA (Reading::getMotorEncoderJointVelocity) is the same quantity in the
- * same unit (AN0045 rev.04 p.39) from the motor encoder through the gear: its
- * step is one motor-encoder increment per sample, divided by the gear ratio.
+ * 0x34CA is the same quantity in the same unit (AN0045 rev.04 p.39) from the
+ * motor encoder through the gear; it is not mapped (TxPdo.hpp).
  */
 constexpr double kJointVelocityMilliRpmToRadPerSec = 2.0 * M_PI / 60000.0;
 

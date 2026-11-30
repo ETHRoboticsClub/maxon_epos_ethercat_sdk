@@ -88,7 +88,7 @@ NativeJvptSample Reading::getNativeJvptSample() const {
   return NativeJvptSample(statusword_, actualJointPosition_, actualJointVelocity_,
                           estJointTorque_, actualJointCurrent_, motorTemperature_,
                           motorSensorPosition_, demandedJointPosition_, demandedJointCurent_,
-                          motorEncoderJointVelocity_, lastReadingTimePoint_);
+                          lastReadingTimePoint_);
 }
 
 /*!
@@ -147,7 +147,7 @@ double Reading::getActualJointVelocity() const {
 }
 
 double Reading::getMotorEncoderJointVelocity() const {
-  return static_cast<double>(motorEncoderJointVelocity_) * kJointVelocityMilliRpmToRadPerSec;
+  return std::numeric_limits<double>::quiet_NaN();
 }
 
 double Reading::getEstJointTorque() const {
