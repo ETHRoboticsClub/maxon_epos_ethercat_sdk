@@ -132,10 +132,9 @@ class Reading {
   //Anydrive5 user unit get methods
 
   double getActualJointPosition() const;
+  // 0x34CA: joint-side rad/s from the motor encoder through the gear, at motor-encoder
+  // resolution (AN0045 rev.04 p.39). 0x606C, whole joint-encoder counts, is not mapped.
   double getActualJointVelocity() const;
-  // Joint-side rad/s from the motor encoder through the gear (0x34CA). NaN: the JVPT
-  // TxPDO does not map 0x34CA (TxPdo.hpp), so no drive reports it.
-  double getMotorEncoderJointVelocity() const;
   double getEstJointTorque() const;
   double getActualJointCurrent() const;
 

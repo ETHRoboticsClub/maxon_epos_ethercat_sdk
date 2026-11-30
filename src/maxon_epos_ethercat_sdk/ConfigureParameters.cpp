@@ -428,14 +428,15 @@ bool Maxon::mapPdos(RxPdoTypeEnum rxPdoTypeEnum, TxPdoTypeEnum txPdoTypeEnum) {
                        << "Cyclic Joint Velocity Position Torque Mode");
 
       // TxPDO is 9 mapped objects (a mapping holds up to 12): the 5 core
-      // feedbacks, motor temperature (0x3201/0x02), the motor encoder position
+      // feedbacks with the motor encoder's joint velocity (0x34CA) as the
+      // velocity, motor temperature (0x3201/0x02), the motor encoder position
       // (0x60E4:01), the position demand (0x6062) and the current demand
-      // (0x30D0). Array SIZE and order MUST match TxPdoJVPT (TxPdo.hpp) and the
-      // parse in Maxon.cpp::updateRead. 0x34CA stays unmapped (TxPdo.hpp).
+      // (0x30D0). 0x606C is not mapped (TxPdo.hpp). Array SIZE and order MUST
+      // match TxPdoJVPT (TxPdo.hpp) and the parse in Maxon.cpp::updateRead.
       std::array<uint32_t, 9> objects{
           (OD_INDEX_STATUSWORD << 16) | (0x00 << 8) | sizeof(uint16_t) * 8,
           (OD_INDEX_JOINT_TORQUE_EST << 16) | (0x00 << 8) | sizeof(int32_t) * 8,
-          (OD_INDEX_JOINT_VELOCITY_ACTUAL << 16) | (0x00 << 8) | sizeof(int32_t) * 8,
+          (OD_INDEX_MOTOR_ENCODER_JOINT_VELOCITY << 16) | (0x00 << 8) | sizeof(int32_t) * 8,
           (OD_INDEX_JOINT_POSITION_ACTUAL << 16) | (0x00 << 8) | sizeof(int32_t) * 8,
           (OD_INDEX_JOINT_CURRENT_ACTUAL << 16) | (OD_SUBINDEX_JOINT_CURRENT_ACTUAL << 8) | sizeof(int32_t) * 8,
           (OD_INDEX_TEMPERATURE << 16) | (0x02 << 8) | sizeof(int16_t) * 8,  // motor temp

@@ -146,10 +146,6 @@ double Reading::getActualJointVelocity() const {
          kJointVelocityMilliRpmToRadPerSec;
 }
 
-double Reading::getMotorEncoderJointVelocity() const {
-  return std::numeric_limits<double>::quiet_NaN();
-}
-
 double Reading::getEstJointTorque() const {
   return static_cast<double>(estJointTorque_) * 0.001;
 }
