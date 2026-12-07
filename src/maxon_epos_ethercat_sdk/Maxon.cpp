@@ -78,9 +78,31 @@ Maxon::Maxon(const std::string& name, const uint32_t address) {
   name_ = name;
 }
 
+std::optional<uint8_t> Maxon::interpolationTimePeriodMs(double timeStepS) {
+  constexpr double kMaxMs = 100.0;  // 0x60C2:01 value range
+  constexpr double kToleranceMs = 1e-6;
+  const double ms = timeStepS * 1000.0;
+  const double whole = std::round(ms);
+  if (!std::isfinite(ms) || std::fabs(ms - whole) > kToleranceMs || whole < 1.0 || whole > kMaxMs)
+    return std::nullopt;
+  return static_cast<uint8_t>(whole);
+}
+
 bool Maxon::preflightStartup() {
   startupSerialFault_.clear();
   startupSerialObserved_ = 0;
+  startupPeriodFault_.clear();
+  if (!interpolationTimePeriodMs(timeStep_)) {
+    std::ostringstream fault;
+    fault << name_ << " slot " << address_ << ": master cycle " << timeStep_ * 1000.0
+          << " ms is not a whole number of milliseconds from 1 to 100, the drive's"
+             " interpolation time period (0x60C2); set the description's"
+             " backend.control_period_s and regenerate setup.yaml";
+    startupPeriodFault_ = fault.str();
+    MELO_ERROR_STREAM("[maxon_epos_ethercat_sdk:Maxon::preflightStartup] " << startupPeriodFault_);
+    addErrorToReading(ErrorType::ConfigurationError);
+    return false;
+  }
   if (!bus_->waitForState(soem_interface_rsl::ETHERCAT_SM_STATE::PRE_OP, address_)) {
     startupSerialFault_ = name_ + " slot " + std::to_string(address_) + ": PRE_OP unavailable for serial read";
   } else {
@@ -123,36 +145,10 @@ bool Maxon::startup() {
   readMotorSensorSDO();
   logSpeedLimitsSDO();
 
-  // Set Interpolation Time Period (0x60C2). The drive's internal interpolator
-  // bridges between cyclic setpoints over this window — it MUST equal the
-  // master's actual cyclic period or inner loops over/undershoot between
-  // setpoints. Previously hardcoded to 0 ms (silent bug); now derived from
-  // the EthercatDevice base class's timeStep_ (set by EthercatMaster from
-  // its own YAML time_step) so it always matches the master cycle and the
-  // DC SYNC0 period above. Note: we use timeStep_ (base member) NOT
-  // configuration_.timeStep — maxon::Configuration has no timeStep field.
-  // Encoded as value (sub 0x01, uint8) × 10^exponent (sub 0x02, int8 base 10),
-  // exponent fixed at -3 → milliseconds. Clamped to [1, 255] ms (uint8 range)
-  // with a [WARN] per CLAUDE.md §5 if the configured timeStep falls outside.
-  const double timeStepMs = timeStep_ * 1000.0;
-  const long roundedMs = std::lround(timeStepMs);
-  // CLAUDE.md §5: no "reasonable fallback" exists for timeStep <= 0 — refuse to
-  // start. For timeStep > 255 ms (exotic bench rates) clamp + WARN is OK.
-  if (roundedMs < 1) {
-    MELO_ERROR_STREAM("[maxon_epos_ethercat_sdk:Maxon::startup] '" << name_
-        << "': expected timeStep > 0 for 0x60C2 encoding, got " << timeStepMs
-        << " ms. Refusing to start; fix ethercat_master_s.time_step in YAML.");
-    addErrorToReading(ErrorType::ConfigurationError);
-    return false;
-  }
-  if (roundedMs > 255) {
-    MELO_WARN_STREAM("[maxon_epos_ethercat_sdk:Maxon::startup] '" << name_
-        << "': expected timeStep <= 255 ms for 0x60C2 uint8 encoding, got "
-        << timeStepMs << " ms, fallback=255 ms. Drive interpolator window will "
-        "be shorter than master cycle.");
-  }
-  const uint8_t periodValue =
-      static_cast<uint8_t>(std::clamp<long>(roundedMs, 1, 255));
+  // Interpolation time period (0x60C2): the drive interpolates between cyclic
+  // setpoints over it, so it is the master cycle itself. preflightStartup refused
+  // any cycle it cannot encode exactly.
+  const uint8_t periodValue = *interpolationTimePeriodMs(timeStep_);
   success &= sdoVerifyWrite(OD_INDEX_INTERPOLATION_TIME_PERIOD, 0x01, false,
                             periodValue,
                             configuration_.configRunSdoVerifyTimeout);
@@ -161,8 +157,7 @@ bool Maxon::startup() {
                             configuration_.configRunSdoVerifyTimeout);
   MELO_INFO_STREAM("[maxon_epos_ethercat_sdk:Maxon::startup] '" << name_
                    << "' 0x60C2 interpolation period set to "
-                   << static_cast<int>(periodValue) << " ms "
-                   << "(timeStep_=" << timeStepMs << " ms)");
+                   << static_cast<int>(periodValue) << " ms");
 
 
   // Set initial mode of operation
