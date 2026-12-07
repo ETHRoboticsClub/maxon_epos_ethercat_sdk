@@ -64,6 +64,11 @@ class Maxon : public ecat_master::EthercatDevice {
   static SharedPtr deviceFromFile(const std::string& configFile,
                                   const std::string& name,
                                   const uint32_t address);
+  // The 0x60C2 interpolation time period value for a master cycle of timeStepS: the
+  // cycle in whole milliseconds, 1 to 100 (EPOS4 firmware spec 6.2.131, index -3).
+  // Empty for any other cycle: the drive cannot interpolate over it.
+  static std::optional<uint8_t> interpolationTimePeriodMs(double timeStepS);
+
   // constructor
   Maxon() = default;
   Maxon(const std::string& name, const uint32_t address);
@@ -73,6 +78,8 @@ class Maxon : public ecat_master::EthercatDevice {
   bool preflightStartup() override;
   bool startup() override;
   const std::string& startupSerialFault() const { return startupSerialFault_; }
+  // Why the master cycle cannot be the drive's interpolation period; empty when it can.
+  const std::string& startupPeriodFault() const { return startupPeriodFault_; }
   // The checks the loaded configuration fails (Configuration::configurationFaults);
   // empty when it is valid. The drive still starts; the master refuses Arm.
   const std::string& configurationFault() const { return configurationFault_; }
@@ -306,6 +313,7 @@ class Maxon : public ecat_master::EthercatDevice {
 
  protected:
   std::string startupSerialFault_;
+  std::string startupPeriodFault_;
   std::string configurationFault_;
   uint32_t startupSerialObserved_{0};
   ControllerReadback controllerReadback_;
