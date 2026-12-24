@@ -82,6 +82,8 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(persistent_zero_protocol_test test/PersistentZeroProtocolTest.cpp)
   target_link_libraries(persistent_zero_protocol_test ${PROJECT_NAME})
+  ament_add_gtest(command_test test/CommandTest.cpp)
+  target_link_libraries(command_test ${PROJECT_NAME})
 endif()
 
 

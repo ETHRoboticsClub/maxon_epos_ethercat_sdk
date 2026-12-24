@@ -33,6 +33,7 @@
 #include "maxon_epos_ethercat_sdk/Command.hpp"
 #include "maxon_epos_ethercat_sdk/JointUnits.hpp"
 
+#include <cmath>
 #include <iomanip>
 
 namespace maxon {
@@ -192,12 +193,12 @@ void Command::setTargetJointVelocity(double targetJointVelocity) {
   targetJointVelocityUU_ = targetJointVelocity;
   // rad/s -> milli-RPM, the inverse of Reading::getActualJointVelocity().
   targetJointVelocity_ = static_cast<int32_t>(
-      targetJointVelocityUU_ / kJointVelocityMilliRpmToRadPerSec);
+      std::round(targetJointVelocityUU_ / kJointVelocityMilliRpmToRadPerSec));
 }
 
 void Command::setTargetJointTorque(double targetJointTorque) {
   targetJointTorqueUU_ = targetJointTorque;
-  targetJointTorque_ = static_cast<int32_t>(1000 * targetJointTorqueUU_);
+  targetJointTorque_ = static_cast<int32_t>(std::round(1000 * targetJointTorqueUU_));
 }
 
 
@@ -263,12 +264,12 @@ double Command::getTargetJointVelocity() const { return targetJointVelocityUU_; 
 double Command::getTargetJointTorque() const { return targetJointTorqueUU_; }
 
 void Command::doUnitConversion() {
+    // Targets go to the nearest count: a cast alone cuts them toward zero.
     targetPosition_ =
-        static_cast<int32_t>(positionFactorRadToInteger_ * targetPositionUU_);
-    targetVelocity_ = static_cast<int32_t>(1 *
-                                           targetVelocityUU_);
+        static_cast<int32_t>(std::round(positionFactorRadToInteger_ * targetPositionUU_));
+    targetVelocity_ = static_cast<int32_t>(std::round(targetVelocityUU_));
     targetTorque_ =
-        static_cast<int16_t>(torqueFactorNmToInteger_ * targetTorqueUU_);
+        static_cast<int16_t>(std::round(torqueFactorNmToInteger_ * targetTorqueUU_));
 
     positionOffset_ =
         static_cast<int32_t>(positionFactorRadToInteger_ * positionOffsetUU_);
@@ -278,7 +279,7 @@ void Command::doUnitConversion() {
                                            velocityOffsetUU_);
 
     targetJointPosition_ =
-      static_cast<int32_t>(positionFactorRadToInteger_ * targetJointPositionUU_);
+      static_cast<int32_t>(std::round(positionFactorRadToInteger_ * targetJointPositionUU_));
 
     // Anydrive5-specific unit conversions:
     // position uses the configured encoder resolution factor,
