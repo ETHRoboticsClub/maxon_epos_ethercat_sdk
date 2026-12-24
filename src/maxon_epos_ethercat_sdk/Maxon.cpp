@@ -1063,6 +1063,9 @@ bool Maxon::persistentZeroSdo(uint16_t index, uint8_t subindex, uint8_t size, bo
     persistentZeroSleepFor(std::chrono::milliseconds(1));
     status = request->status.load(std::memory_order_acquire);
   }
+  // Behind a drive that does not answer it may still be queued: no write goes out after this
+  // step has reported that it failed.
+  if (status == MailboxStatus::Pending) request->abandoned = true;
   if (status == MailboxStatus::Success) {
     if (!write) value = request->value;
     return true;
