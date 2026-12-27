@@ -91,6 +91,11 @@ class Maxon : public ecat_master::EthercatDevice {
   void shutdown() override;
   void updateWrite() override;
   void updateRead() override;
+  // An EPOS4 leaves statusword 0 (not ready to switch on) while it boots, so in SAFE-OP and OP
+  // a block of only zeros means it did not answer. Not yet confirmed on real drives.
+  bool answered() const override {
+    return !bus_->inputsAllZero(static_cast<uint16_t>(address_));
+  }
   bool putIntoOperation() {
     bool success;
     bus_->setState(soem_interface_rsl::ETHERCAT_SM_STATE::OPERATIONAL,
