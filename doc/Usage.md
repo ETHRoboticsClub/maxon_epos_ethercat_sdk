@@ -9,20 +9,13 @@ The `maxon::Maxon::configParam()` function contains all the configuration parame
 - `CSP`
 - `CSV`
 
-You can edit all available parameters in the sample configuration file [Maxon.yaml](example_configs/Maxon.yaml). The feedback control parameters (P & I gains) for velocity, current, and position are temporarily hard-coded in [ConfigureParameters.cpp](src/maxon_epos_ethercat_sdk/ConfigureParameters.cpp). They are exported from EPOS Studio after performing `Auto Tune`.
+The parameters are the fields of `maxon::Configuration` ([Configuration.hpp](include/maxon_epos_ethercat_sdk/Configuration.hpp)), applied with `maxon::Maxon::loadConfiguration()`. The feedback control parameters (P & I gains) for velocity, current, and position are temporarily hard-coded in [ConfigureParameters.cpp](src/maxon_epos_ethercat_sdk/ConfigureParameters.cpp). They are exported from EPOS Studio after performing `Auto Tune`.
 
 You can also ignore the function `maxon::Maxon::configParam()` after you set up the driver correctly in EPOS Studio. The parameter values are stored in non-volatile storage on-drive.
 
 ### Configuring mode(s) of operation
 
-The Maxon EPOS driver is capable of switching mode of operation on-fly. Desired modes can be added to the [Maxon.yaml](example_configs/Maxon.yaml) file:
-
-```yaml
-Hardware:
-  mode_of_operation:
-    - DesiredMode1
-    - DesiredMode2
-```
+The Maxon EPOS driver is capable of switching mode of operation on-fly. Set the desired modes in `Configuration::modesOfOperation`; the first is selected at start-up.
 
 The driver can switch between the selected modes. Currently the following modes are supported:
 
@@ -203,10 +196,9 @@ If the desired mode of operation is not supported, they can be added with these 
 
 5. Then in [ConfigureParameters.cpp](src/maxon_epos_ethercat_sdk/ConfigureParameters.cpp), add the parameters you wish to configure to `bool Maxon::configParam()`.
 
-6. To add more variables configurable via `Maxon.yaml`, modify:
+6. To add more configurable variables, modify:
 
   - [Configuration.hpp](include/maxon_epos_ethercat_sdk/Configuration.hpp)
-  - [ConfigurationParser.cpp](src/maxon_epos_ethercat_sdk/ConfigurationParser.cpp)
   - [ConfigureParameters.cpp](src/maxon_epos_ethercat_sdk/ConfigureParameters.cpp)
   - [Command.cpp](src/maxon_epos_ethercat_sdk/Command.cpp) and [Command.hpp](src/maxon_epos_ethercat_sdk/Command.hpp)
   - [Reading.cpp](src/maxon_epos_ethercat_sdk/Reading.cpp) and [Reading.hpp](src/maxon_epos_ethercat_sdk/Reading.hpp)
@@ -245,7 +237,7 @@ In cyclic communication, we recommend to set the update rate for Maxon EPOS slav
 
 ### Configuration parameters
 
-Maxon EPOS and Elmo takes different configuration parameters. See [sample config](example_configs/Maxon.yaml) for all parameters the current implementation writes to the Maxon EPOS driver at configuration phrase.
+Maxon EPOS and Elmo takes different configuration parameters. See [Configuration.hpp](include/maxon_epos_ethercat_sdk/Configuration.hpp) for all parameters the current implementation writes to the Maxon EPOS driver at configuration phrase.
 
 ### Others
 

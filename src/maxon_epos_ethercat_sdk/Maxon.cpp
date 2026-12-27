@@ -39,7 +39,6 @@
 #include <thread>
 #include <algorithm>
 
-#include "maxon_epos_ethercat_sdk/ConfigurationParser.hpp"
 #include "maxon_epos_ethercat_sdk/JointUnits.hpp"
 #include "maxon_epos_ethercat_sdk/ObjectDictionary.hpp"
 #include "maxon_epos_ethercat_sdk/RxPdo.hpp"
@@ -63,14 +62,6 @@ std::string binstring(int8_t var) {
     }
   }
   return s;
-}
-
-Maxon::SharedPtr Maxon::deviceFromFile(const std::string& configFile,
-                                       const std::string& name,
-                                       const uint32_t address) {
-  auto maxon = std::make_shared<Maxon>(name, address);
-  maxon->loadConfigFile(configFile);
-  return maxon;
 }
 
 Maxon::Maxon(const std::string& name, const uint32_t address) {
@@ -573,16 +564,6 @@ Reading Maxon::getReading() const {
 void Maxon::getReading(Reading& reading) const {
   std::lock_guard<std::recursive_mutex> lock(readingMutex_);
   reading = reading_;
-}
-
-bool Maxon::loadConfigFile(const std::string& fileName) {
-  ConfigurationParser configurationParser(fileName);
-  return loadConfiguration(configurationParser.getConfiguration());
-}
-
-bool Maxon::loadConfigNode(YAML::Node configNode) {
-  ConfigurationParser configurationParser(configNode);
-  return loadConfiguration(configurationParser.getConfiguration());
 }
 
 bool Maxon::loadConfiguration(const Configuration& configuration) {
