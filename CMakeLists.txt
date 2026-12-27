@@ -51,14 +51,12 @@ set(PACKAGE_DEPENDENCIES
     ament_cmake
     message_logger
     ethercat_sdk_master
-    yaml-cpp
     )
 
 
 find_package(ament_cmake REQUIRED)
 find_package(message_logger REQUIRED)
 find_package(ethercat_sdk_master REQUIRED)
-find_package(yaml-cpp REQUIRED)
 ###########
 ## Build ##
 ###########
@@ -76,7 +74,6 @@ target_include_directories(${PROJECT_NAME}
 
 ament_target_dependencies(
     ${PROJECT_NAME} ${PACKAGE_DEPENDENCIES})
-target_link_libraries(${PROJECT_NAME} yaml-cpp)
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)

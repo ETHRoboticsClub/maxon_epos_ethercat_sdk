@@ -32,8 +32,6 @@
 
 #pragma once
 
-#include <yaml-cpp/yaml.h>
-
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -60,10 +58,6 @@ class Maxon : public ecat_master::EthercatDevice {
  public:
   typedef std::shared_ptr<Maxon> SharedPtr;
 
-  // create Maxon Drive from setup file
-  static SharedPtr deviceFromFile(const std::string& configFile,
-                                  const std::string& name,
-                                  const uint32_t address);
   // The 0x60C2 interpolation time period value for a master cycle of timeStepS: the
   // cycle in whole milliseconds, 1 to 100 (EPOS4 firmware spec 6.2.131, index -3).
   // Empty for any other cycle: the drive cannot interpolate over it.
@@ -112,8 +106,6 @@ class Maxon : public ecat_master::EthercatDevice {
   Reading getReading() const;
   void getReading(Reading& reading) const;
 
-  bool loadConfigFile(const std::string& fileName);
-  bool loadConfigNode(YAML::Node configNode);
   bool loadConfiguration(const Configuration& configuration);
   Configuration getConfiguration() const;
 
