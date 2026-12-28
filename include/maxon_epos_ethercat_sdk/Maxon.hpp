@@ -185,7 +185,7 @@ class Maxon : public ecat_master::EthercatDevice {
   // One call is one attempt; callers must not retry an indeterminate result.
   // A cancellation after the trigger doesn't undo it: the drive takes the reference in one step. The
   // call then returns what the drive holds, as after a homing error or a timeout: Unknown only if the
-  // drive went silent or neither Home Reference (0x30B5:01) nor its position tells. It never leaves
+  // drive went silent, or if Home Reference (0x30B5:01) and its position don't settle it. It never leaves
   // the drive a stiff target read before the homing had ended.
   // The frame is proven by the fresh homing-attained/referenced edge and Home
   // Position (0x30B0) still reading the requested value; the 0x6064 deltas are

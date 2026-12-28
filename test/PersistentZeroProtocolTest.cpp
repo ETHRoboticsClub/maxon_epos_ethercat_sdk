@@ -595,14 +595,16 @@ TEST(PersistentZeroProtocol, AStopEndsTheWaitForTheDisplayedMode) {
   }
 }
 
-// With the same Home Reference, a joint moved to where the zero was wanted took no zero.
+// With the same Home Reference, a joint moved to where the zero was wanted probably took no zero, but
+// a drive that updates that object late would look the same.
 TEST(PersistentZeroProtocol, AJointMovedOntoTheTargetIsNotTakenForAZero) {
   ProtocolMaxon drive;
   drive.setStatusword(kOperationEnabled);
   drive.completeOnStart = false;
   drive.movedTo = 0; // from 420 of 1000 counts
   const auto result = drive.referenceCurrentPositionAsZero(stoppedOnceStarted(drive));
-  EXPECT_EQ(result.reference, Reference::Unchanged) << result.detail;
+  EXPECT_EQ(result.reference, Reference::Unknown) << result.detail;
+  EXPECT_FALSE(result.frameSet);
 }
 
 TEST(PersistentZeroProtocol, WhatTheDriveHoldsSettlesAnErrorATimeoutOrALostReadback) {

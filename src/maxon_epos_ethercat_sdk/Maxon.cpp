@@ -1299,16 +1299,19 @@ Maxon::PersistentZeroResult Maxon::referenceCurrentPositionAs(
     }
     if (enabled && after.getDriveState() == entryState) stageJvptAt(after.getActualJointPosition());
 
-    // Home Reference shows a new frame. If it is the same, only a full turn can be between the two
-    // frames. If it is unreadable, the position decides, unless they are so close that motion could
-    // explain it.
+    // Home Reference shows a new frame. Otherwise the position decides, unless the two frames are so
+    // close that motion could explain it. If Home Reference is the same, only a full turn can be
+    // between two frames, but a position at the target leaves it open: nobody has measured when a
+    // drive updates that object.
     const int64_t now = after.getActualJointPositionRAW(), was = before.getActualJointPositionRAW();
     const int64_t apart = std::llabs(homePosition - was), turn = configuration_.positionEncoderResolution;
-    const bool distinct = compared ? std::llabs(apart - turn) < turn / 4 : apart >= turn / 4;
+    const bool distinct = apart >= turn / 4;
+    const bool atTarget = distinct && std::llabs(now - homePosition) < apart / 4;
     std::optional<bool> taken;
     if (compared && homeReferenceNow != homeReferenceBefore) taken = true;
-    else if (compared && !distinct) taken = false;
-    else if (distinct && std::llabs(now - homePosition) < apart / 4) taken = true;
+    else if (compared && std::llabs(apart - turn) >= turn / 4) {
+      if (!atTarget) taken = false;
+    } else if (atTarget) taken = true;
     else if (distinct && std::llabs(now - was) < apart / 4) taken = false;
     if (!taken) return out;
     out.reference = *taken ? PersistentZeroResult::Reference::Applied : PersistentZeroResult::Reference::Unchanged;
