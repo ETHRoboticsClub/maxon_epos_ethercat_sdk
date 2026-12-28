@@ -1038,7 +1038,7 @@ bool Maxon::persistentZeroSdo(uint16_t index, uint8_t subindex, uint8_t size, bo
   // The mailbox owner completes or times out every accepted request itself;
   // the margin only covers the tick that publishes the verdict.
   const auto deadline = std::chrono::steady_clock::now() +
-      soem_interface_rsl::AsyncMailbox::kTimeout + std::chrono::milliseconds(300);
+      soem_interface_rsl::AsyncMailbox::kLongestPending + std::chrono::milliseconds(300);
   auto status = request->status.load(std::memory_order_acquire);
   while (status == MailboxStatus::Pending && std::chrono::steady_clock::now() < deadline) {
     persistentZeroSleepFor(std::chrono::milliseconds(1));
