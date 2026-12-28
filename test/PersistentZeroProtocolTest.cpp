@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <string>
@@ -49,6 +50,11 @@ class ProtocolMaxon final : public Maxon {
   std::optional<uint16_t> stateAfterCompletion;
   bool homeReferenceReadOk{true};
   int32_t homeReference{-1628};
+  // What it reads once homing ran, whatever the drive says of the homing.
+  std::optional<int32_t> homeReferenceAfterHoming;
+  // The frame moves this many process-data samples after the start edge; 0: with the edge.
+  unsigned homingTakesSamples{0};
+  bool silentAfterStart{false};
   bool freshCompletion{true};
   bool includeReferencedBit{true};
   bool includeHomingError{false};
@@ -71,6 +77,7 @@ class ProtocolMaxon final : public Maxon {
   std::vector<Command> stagedCommands;
   std::vector<bool> homingStartEdges;
   std::vector<uint16_t> controlwords;
+  std::chrono::milliseconds slept{0};
 
   void setStatusword(uint16_t statusword) {
     reading_.setStatusword(statusword);
@@ -151,7 +158,28 @@ class ProtocolMaxon final : public Maxon {
     Maxon::persistentZeroSetHomingStart(start);
     homingStartEdges.push_back(start);
     controlwords.push_back(controlword_.getRawControlword());
-    if (!start || !completeOnStart) return;
+    if (!start) {
+      homingDue_.reset();
+      return;
+    }
+    if (homingTakesSamples > 0) homingDue_ = homingTakesSamples;
+    else home();
+  }
+
+  void persistentZeroSleepFor(std::chrono::milliseconds duration) override {
+    slept += duration;
+    if (homingStartEdges.empty() || !freshCompletion || silentAfterStart) return;
+    reading_.setTimePointNow();
+    if (homingDue_ && --*homingDue_ == 0) {
+      homingDue_.reset();
+      home();
+    }
+  }
+
+ private:
+  void home() {
+    if (homeReferenceAfterHoming) homeReference = *homeReferenceAfterHoming;
+    if (!completeOnStart) return;
     if (!homePositionWrites.empty()) {
       reading_.setActualJointPositionRAW(homePositionWrites.back() + pdoOffsetAfterHoming);
     }
@@ -161,14 +189,21 @@ class ProtocolMaxon final : public Maxon {
     if (includeReferencedBit) status |= kPositionReferenced;
     if (includeHomingError) status |= kHomingError;
     reading_.setStatusword(status);
-    if (freshCompletion) reading_.setTimePointNow();
+    if (freshCompletion && !silentAfterStart) reading_.setTimePointNow();
   }
 
-  void persistentZeroSleepFor(std::chrono::milliseconds) override {}
-
- private:
+  std::optional<unsigned> homingDue_;
   mutable Reading reading_;
 };
+
+using Reference = Maxon::PersistentZeroResult::Reference;
+
+// Home Reference unreadable and the new frame 22 counts from the old one: only a homing seen to
+// finish shows which of the two the drive has.
+Maxon::PersistentZeroResult zeroWithoutOtherEvidence(ProtocolMaxon& drive) {
+  drive.homeReferenceReadOk = false;
+  return drive.referenceCurrentPositionAs(2.5);
+}
 
 TEST(PersistentZeroProtocol, ReferencesAtZeroWithoutEnablingTorque) {
   ProtocolMaxon drive;
@@ -217,7 +252,7 @@ TEST(PersistentZeroProtocol, EnabledDriveThatDropsOutDuringMethod37IsUnknown) {
   drive.setStatusword(kOperationEnabled);
   drive.stateAfterCompletion = kSwitchOnDisabled;
 
-  const auto result = drive.referenceCurrentPositionAsZero();
+  const auto result = zeroWithoutOtherEvidence(drive);
 
   EXPECT_EQ(result.reference, Maxon::PersistentZeroResult::Reference::Unknown);
   EXPECT_NE(result.detail.find("left OperationEnabled"), std::string::npos);
@@ -229,7 +264,7 @@ TEST(PersistentZeroProtocol, DisabledDriveThatEnablesDuringMethod37IsUnknown) {
   ProtocolMaxon drive;
   drive.stateAfterCompletion = kOperationEnabled;
 
-  const auto result = drive.referenceCurrentPositionAsZero();
+  const auto result = zeroWithoutOtherEvidence(drive);
 
   EXPECT_EQ(result.reference, Maxon::PersistentZeroResult::Reference::Unknown);
   EXPECT_NE(result.detail.find("left SwitchOnDisabled"), std::string::npos);
@@ -324,7 +359,7 @@ TEST(PersistentZeroProtocol, RejectsCompletionWithoutReferencedBit) {
   ProtocolMaxon drive;
   drive.includeReferencedBit = false;
 
-  const auto result = drive.referenceCurrentPositionAsZero();
+  const auto result = zeroWithoutOtherEvidence(drive);
 
   EXPECT_EQ(result.reference, Maxon::PersistentZeroResult::Reference::Unknown);
   EXPECT_EQ(drive.actualPositionReads, 0u);
@@ -334,7 +369,7 @@ TEST(PersistentZeroProtocol, RejectsHomingErrorEvenWithCompletionBits) {
   ProtocolMaxon drive;
   drive.includeHomingError = true;
 
-  const auto result = drive.referenceCurrentPositionAsZero();
+  const auto result = zeroWithoutOtherEvidence(drive);
 
   EXPECT_EQ(result.reference, Maxon::PersistentZeroResult::Reference::Unknown);
   EXPECT_EQ(drive.actualPositionReads, 0u);
@@ -382,7 +417,7 @@ TEST(PersistentZeroProtocol, FrameSetIsReportedIndependentlyOfTheReferenceVerdic
   EXPECT_FALSE(register7.referenceCurrentPositionAsZero().frameSet);
   ProtocolMaxon erroring;
   erroring.includeHomingError = true;
-  EXPECT_FALSE(erroring.referenceCurrentPositionAsZero().frameSet);
+  EXPECT_FALSE(zeroWithoutOtherEvidence(erroring).frameSet);
   ProtocolMaxon modeless;
   modeless.setStatusword(kOperationEnabled);
   modeless.displayedModeAccepted = false;
@@ -399,7 +434,7 @@ TEST(PersistentZeroProtocol, HomePositionRegisterMustStillHoldTheRequestedValue)
   EXPECT_NE(result.detail.find("0x30B0) reads 7 against requested -125"), std::string::npos) << result.detail;
   ProtocolMaxon unreadable;
   unreadable.homePositionReadOk = false;
-  EXPECT_EQ(unreadable.referenceCurrentPositionAsZero().reference, Maxon::PersistentZeroResult::Reference::Unknown);
+  EXPECT_EQ(zeroWithoutOtherEvidence(unreadable).reference, Maxon::PersistentZeroResult::Reference::Unknown);
 }
 
 TEST(PersistentZeroProtocol, CancellationBeforeMutationPerformsNoWrites) {
@@ -457,6 +492,121 @@ TEST(PersistentZeroProtocol, CancellationAfterPreparationDoesNotTriggerHoming) {
             (std::vector<ModeOfOperationEnum>{ModeOfOperationEnum::HomingMode,
                                               ModeOfOperationEnum::CyclicJVPTMode}));
   EXPECT_EQ(drive.homingStartEdges, std::vector<bool>({false}));
+}
+
+// From the start edge on, as by an e-stop just then.
+std::function<bool()> stoppedOnceStarted(const ProtocolMaxon& drive) {
+  return [&drive] { return drive.homingStartEdges.size() >= 2; };
+}
+
+TEST(PersistentZeroProtocol, ACancelledHomingThatFinishesIsApplied) {
+  for (const bool enabled : {false, true}) {
+    SCOPED_TRACE(enabled);
+    ProtocolMaxon drive;
+    if (enabled) drive.setStatusword(kOperationEnabled);
+    drive.homingTakesSamples = 3;
+    drive.homeReferenceAfterHoming = 77;
+    const auto result = drive.referenceCurrentPositionAs(-M_PI / 4.0, stoppedOnceStarted(drive));
+    EXPECT_EQ(result.reference, Reference::Applied) << result.detail;
+    EXPECT_TRUE(result.frameSet);
+    EXPECT_EQ(result.homeReference, 77);
+    EXPECT_NE(result.detail.find("cancelled"), std::string::npos) << result.detail;
+    EXPECT_LE(drive.slept.count(), 30) << "a stop waits for the drive meanwhile";
+    ASSERT_EQ(drive.stagedModes.size(), enabled ? 2u : 1u) << "no step after the reference";
+    if (enabled) EXPECT_DOUBLE_EQ(drive.stagedCommands[1].getTargetJointPosition(), -M_PI / 4.0);
+    EXPECT_EQ(drive.homingStartEdges, std::vector<bool>({false, true, false}));
+    EXPECT_EQ(drive.storeCalls, 0u);
+  }
+}
+
+TEST(PersistentZeroProtocol, ACancelledHomingThatNeverRanIsUnchanged) {
+  ProtocolMaxon drive;
+  drive.setStatusword(kOperationEnabled);
+  drive.completeOnStart = false;
+  const auto result = drive.referenceCurrentPositionAsZero(stoppedOnceStarted(drive));
+  EXPECT_EQ(result.reference, Reference::Unchanged) << result.detail;
+  EXPECT_FALSE(result.frameSet);
+  EXPECT_LE(drive.slept.count(), 50);
+  ASSERT_EQ(drive.stagedModes.back(), ModeOfOperationEnum::CyclicJVPTMode);
+  EXPECT_NEAR(drive.stagedCommands.back().getTargetJointPosition(), 0.42, 1e-9);
+}
+
+// The reading from before the frame moved would be a stiff target 420 counts away.
+TEST(PersistentZeroProtocol, AHomingSeenOnlyAfterItWasGivenUpIsHeldInItsOwnFrame) {
+  ProtocolMaxon drive;
+  drive.setStatusword(kOperationEnabled);
+  drive.homingTakesSamples = 1;
+  drive.includeReferencedBit = false; // so it is never seen to finish
+  drive.homeReferenceAfterHoming = 77;
+  const auto result = drive.referenceCurrentPositionAsZero(stoppedOnceStarted(drive));
+  EXPECT_EQ(result.reference, Reference::Applied) << result.detail;
+  EXPECT_NEAR(drive.stagedCommands.back().getTargetJointPosition(), 0.0, 1e-9);
+}
+
+TEST(PersistentZeroProtocol, WhatTheDriveHoldsSettlesAnErrorATimeoutOrALostReadback) {
+  const std::vector<std::pair<const char*, std::function<void(ProtocolMaxon&)>>> endings{
+      {"error", [](ProtocolMaxon& d) { d.includeHomingError = true; }},
+      {"timeout", [](ProtocolMaxon& d) { d.includeReferencedBit = false; }},
+      {"position readback", [](ProtocolMaxon& d) { d.actualPositionReadOk = false; }},
+      {"home position readback", [](ProtocolMaxon& d) { d.homePositionReadOk = false; }},
+      {"power lost", [](ProtocolMaxon& d) { d.stateAfterCompletion = kSwitchOnDisabled; }},
+  };
+  for (const auto& [name, end] : endings) {
+    SCOPED_TRACE(name);
+    ProtocolMaxon taken;
+    taken.setStatusword(kOperationEnabled);
+    taken.homeReferenceAfterHoming = 77;
+    end(taken);
+    const auto applied = taken.referenceCurrentPositionAsZero();
+    EXPECT_EQ(applied.reference, Reference::Applied) << applied.detail;
+    EXPECT_TRUE(applied.frameSet);
+    EXPECT_EQ(applied.homeReference, 77);
+
+    ProtocolMaxon byPosition; // from 420 to 0 of 1000 counts
+    byPosition.setStatusword(kOperationEnabled);
+    byPosition.homeReferenceReadOk = false;
+    end(byPosition);
+    EXPECT_EQ(byPosition.referenceCurrentPositionAsZero().reference, Reference::Applied);
+
+    ProtocolMaxon close; // 420 to 398: motion could explain it
+    close.setStatusword(kOperationEnabled);
+    close.homeReferenceReadOk = false;
+    end(close);
+    const auto unknown = close.referenceCurrentPositionAs(2.5);
+    EXPECT_EQ(unknown.reference, Reference::Unknown);
+    EXPECT_FALSE(unknown.frameSet);
+  }
+  ProtocolMaxon kept;
+  kept.setStatusword(kOperationEnabled);
+  kept.completeOnStart = false;
+  EXPECT_EQ(kept.referenceCurrentPositionAsZero().reference, Reference::Unchanged);
+}
+
+// One full turn on, Home Reference may read the same.
+TEST(PersistentZeroProtocol, AFullTurnIsToldByThePosition) {
+  for (const bool homed : {true, false}) {
+    SCOPED_TRACE(homed);
+    ProtocolMaxon drive;
+    drive.setStatusword(kOperationEnabled);
+    drive.includeReferencedBit = false;
+    drive.completeOnStart = homed;
+    const auto result =
+        drive.referenceCurrentPositionAs(1420.0 * 2 * M_PI / 1000, stoppedOnceStarted(drive));
+    EXPECT_EQ(result.reference, homed ? Reference::Applied : Reference::Unchanged) << result.detail;
+    EXPECT_NEAR(drive.stagedCommands.back().getTargetJointPosition(), homed ? 1.42 : 0.42, 1e-9);
+  }
+}
+
+TEST(PersistentZeroProtocol, ASilentDriveIsUnknownAndGetsNoStiffTarget) {
+  ProtocolMaxon drive;
+  drive.setStatusword(kOperationEnabled);
+  drive.silentAfterStart = true;
+  drive.includeReferencedBit = false;
+  const auto result = drive.referenceCurrentPositionAsZero(stoppedOnceStarted(drive));
+  EXPECT_EQ(result.reference, Reference::Unknown);
+  EXPECT_EQ(drive.stagedModes.back(), ModeOfOperationEnum::HomingMode);
+  EXPECT_FALSE(drive.homingStartEdges.back());
+  EXPECT_LE(drive.slept.count(), 60);
 }
 
 TEST(PersistentZeroProtocol, RestoresBaselineBeforeOneSaveAttempt) {

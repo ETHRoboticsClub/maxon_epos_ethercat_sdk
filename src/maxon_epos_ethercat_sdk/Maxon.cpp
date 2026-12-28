@@ -34,6 +34,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <map>
 #include <sstream>
 #include <thread>
@@ -1251,53 +1252,90 @@ Maxon::PersistentZeroResult Maxon::referenceCurrentPositionAs(
     return out;
   }
 
+  // What the drive kept before the trigger, to tell afterwards whether it took the new reference.
+  int32_t homeReferenceBefore = 0;
+  const bool homeReferenceKnown = persistentZeroReadHomeReference(homeReferenceBefore);
   if (cancelled()) {
     restoreSafeJvpt();
     out.reference = PersistentZeroResult::Reference::Unchanged;
     out.detail = "cancelled before Method-37 start edge";
     return out;
   }
+  const auto before = persistentZeroReading();
+  // The drive takes the reference in one step, so what it holds afterwards settles a homing that
+  // was not seen to finish.
+  const auto settleOutcome = [&](const std::string& why) {
+    persistentZeroSetHomingStart(false);
+    // No homing starts once the drive has the cleared start bit, which two new samples show. Only
+    // then is its reading in the frame it keeps, and safe to hold it at.
+    unsigned samples = 0;
+    auto newest = persistentZeroReading().getLastReadingTimePoint();
+    for (unsigned i = 0; i < 30 && samples < 2; ++i) {
+      persistentZeroSleepFor(std::chrono::milliseconds(1));
+      const auto at = persistentZeroReading().getLastReadingTimePoint();
+      if (at > newest) ++samples;
+      newest = at;
+    }
+    out.reference = PersistentZeroResult::Reference::Unknown;
+    out.detail = why + "; reference outcome is unknown";
+    if (samples < 2) return out;  // the drive went silent: it holds itself in HomingMode
+    const auto after = persistentZeroReading();
+    if (enabled && after.getDriveState() == entryState) stageJvptAt(after.getActualJointPosition());
 
-  const auto sampleBeforeTrigger = persistentZeroReading().getLastReadingTimePoint();
+    // Home Reference shows a new frame. If it is the same or unreadable, the position does, unless
+    // the two frames are so close that motion could explain it.
+    int32_t homeReferenceNow = 0;
+    const bool compared = homeReferenceKnown && persistentZeroReadHomeReference(homeReferenceNow);
+    const int64_t now = after.getActualJointPositionRAW(), was = before.getActualJointPositionRAW();
+    const int64_t apart = std::llabs(homePosition - was);
+    const bool distinct = apart >= configuration_.positionEncoderResolution / 4;
+    std::optional<bool> taken;
+    if (compared && homeReferenceNow != homeReferenceBefore) taken = true;
+    else if (compared && !distinct) taken = false;
+    else if (distinct && std::llabs(now - homePosition) < apart / 4) taken = true;
+    else if (distinct && std::llabs(now - was) < apart / 4) taken = false;
+    if (!taken) return out;
+    out.reference = *taken ? PersistentZeroResult::Reference::Applied : PersistentZeroResult::Reference::Unchanged;
+    out.frameSet = *taken;
+    if (*taken && compared) out.homeReference = homeReferenceNow;
+    out.detail = why + (*taken ? "; the drive holds the requested reference" : "; the drive kept its earlier reference");
+    return out;
+  };
+
   persistentZeroSetHomingStart(true);
   bool finished = false;
-  for (unsigned i = 0; i < 100; ++i) {
-    if (cancelled()) {
-      persistentZeroSetHomingStart(false);
-      if (enabled) restoreSafeJvpt();
-      out.reference = PersistentZeroResult::Reference::Unknown;
-      out.detail = "cancelled after Method-37 trigger; reference outcome is unknown";
-      return out;
-    }
+  // Until it returns, nobody else commands this drive, an e-stop included: a cancellation leaves
+  // the homing, which takes the drive a few cycles, only this long to be seen finishing.
+  constexpr unsigned kPollMs = 2, kDeadlineMs = 2000, kCancelledMs = 20;
+  unsigned cancelledMs = 0;
+  for (unsigned ms = 0; ms < kDeadlineMs; ms += kPollMs) {
+    const bool stopping = cancelled();
     const auto reading = persistentZeroReading();
-    if (reading.getDriveState() != entryState) {
-      persistentZeroSetHomingStart(false);
-      out.reference = PersistentZeroResult::Reference::Unknown;
-      out.detail = "drive left " + entryStateName + " during Method 37";
-      return out;
-    }
-    if ((reading.getRawStatusword() & (1u << 13)) != 0) {
-      persistentZeroSetHomingStart(false);
-      if (enabled) restoreSafeJvpt();
-      out.reference = PersistentZeroResult::Reference::Unknown;
-      out.detail = "drive reported a Method-37 homing error";
-      return out;
-    }
+    if (reading.getDriveState() != entryState)
+      return settleOutcome("drive left " + entryStateName + " during Method 37");
+    if ((reading.getRawStatusword() & (1u << 13)) != 0)
+      return settleOutcome("drive reported a Method-37 homing error");
     const bool newerThanTrigger =
-        reading.getLastReadingTimePoint() > sampleBeforeTrigger;
+        reading.getLastReadingTimePoint() > before.getLastReadingTimePoint();
     const bool referenced = (reading.getRawStatusword() & (1u << 15)) != 0;
     if (newerThanTrigger && reading.getStatusword().homingFinished() && referenced) {
       finished = true;
       break;
     }
-    persistentZeroSleepFor(std::chrono::milliseconds(20));
+    if (stopping && (cancelledMs += kPollMs) > kCancelledMs)
+      return settleOutcome("cancelled after Method-37 trigger");
+    persistentZeroSleepFor(std::chrono::milliseconds(kPollMs));
   }
+  if (!finished) return settleOutcome("Method-37 completion was not observed before the deadline");
   persistentZeroSetHomingStart(false);
-  if (!finished) {
-    if (enabled) restoreSafeJvpt();
-    out.reference = PersistentZeroResult::Reference::Unknown;
-    out.persistence = PersistentZeroResult::Persistence::NotAttempted;
-    out.detail = "Method-37 completion was not observed before the deadline";
+  if (cancelled()) {
+    // Finished all the same. The stop waits for this drive, so the readbacks below are left out.
+    if (enabled) stageJvptAt(positionRad);
+    out.frameSet = true;
+    out.reference = PersistentZeroResult::Reference::Applied;
+    int32_t kept = 0;
+    if (persistentZeroReadHomeReference(kept)) out.homeReference = kept;
+    out.detail = "cancelled after Method-37 trigger; the drive finished it and holds the requested reference";
     return out;
   }
 
@@ -1305,18 +1343,15 @@ Maxon::PersistentZeroResult Maxon::referenceCurrentPositionAs(
   const double ageUs = feedback.getAgeOfLastReadingInMicroseconds();
   int32_t reportedPosition = 1;
   if (!std::isfinite(ageUs) || ageUs < 0.0 || ageUs > 100000.0 ||
-      !persistentZeroReadActualPosition(reportedPosition)) {
-    if (enabled) restoreSafeJvpt();
-    out.reference = PersistentZeroResult::Reference::Unknown;
-    out.persistence = PersistentZeroResult::Persistence::NotAttempted;
-    out.detail = "fresh resulting position feedback could not be verified";
-    return out;
-  }
+      !persistentZeroReadActualPosition(reportedPosition))
+    return settleOutcome("fresh resulting position feedback could not be verified");
   // The register Method 37 consumed: Home Position must still be the value
   // the drive was told to take at the homing instant. With the fresh
   // attained/referenced edge above, that proves the frame.
   int32_t homePositionNow = 0;
-  if (!persistentZeroReadHomePosition(homePositionNow) || homePositionNow != homePosition) {
+  if (!persistentZeroReadHomePosition(homePositionNow))
+    return settleOutcome("Home Position (0x30B0) could not be read after Method 37");
+  if (homePositionNow != homePosition) {
     if (enabled) restoreSafeJvpt();
     out.reference = PersistentZeroResult::Reference::Unknown;
     out.persistence = PersistentZeroResult::Persistence::NotAttempted;
