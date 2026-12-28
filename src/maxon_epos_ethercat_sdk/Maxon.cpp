@@ -1210,14 +1210,16 @@ Maxon::PersistentZeroResult Maxon::referenceCurrentPositionAs(
 
   Command command;
   command.setModeOfOperation(ModeOfOperationEnum::HomingMode);
+  // Until it changes mode, the drive still follows this target.
+  command.setTargetJointPosition(persistentZeroReading().getActualJointPosition());
   if (cancelled()) {
     out.reference = PersistentZeroResult::Reference::Unchanged;
     out.detail = "cancelled before HomingMode mutation";
     return out;
   }
   persistentZeroStageCommand(command);
-  const auto displayedModeIs = [this](ModeOfOperationEnum expected) {
-    for (unsigned i = 0; i < 20; ++i) {
+  const auto displayedModeIs = [this, &cancelled](ModeOfOperationEnum expected) {
+    for (unsigned i = 0; i < 20 && !cancelled(); ++i) {
       int8_t displayedMode = 0;
       if (persistentZeroReadDisplayedMode(displayedMode) &&
           displayedMode == static_cast<int8_t>(expected)) {
@@ -1230,7 +1232,8 @@ Maxon::PersistentZeroResult Maxon::referenceCurrentPositionAs(
   if (!displayedModeIs(ModeOfOperationEnum::HomingMode)) {
     restoreSafeJvpt();
     out.reference = PersistentZeroResult::Reference::Unchanged;
-    out.detail = "drive did not confirm HomingMode on 0x6061";
+    out.detail = cancelled() ? "cancelled before the drive confirmed HomingMode"
+                             : "drive did not confirm HomingMode on 0x6061";
     return out;
   }
 
@@ -1238,7 +1241,7 @@ Maxon::PersistentZeroResult Maxon::referenceCurrentPositionAs(
   // this operation ran, and must never be accepted as success.
   persistentZeroSetHomingStart(false);
   bool sawClear = false;
-  for (unsigned i = 0; i < 20; ++i) {
+  for (unsigned i = 0; i < 20 && !cancelled(); ++i) {
     if (!persistentZeroReading().getStatusword().homingFinished()) {
       sawClear = true;
       break;
@@ -1248,7 +1251,8 @@ Maxon::PersistentZeroResult Maxon::referenceCurrentPositionAs(
   if (!sawClear) {
     restoreSafeJvpt();
     out.reference = PersistentZeroResult::Reference::Unchanged;
-    out.detail = "homing-attained did not clear; no fresh Method-37 edge";
+    out.detail = cancelled() ? "cancelled before Method-37 start edge"
+                             : "homing-attained did not clear; no fresh Method-37 edge";
     return out;
   }
 
@@ -1266,29 +1270,41 @@ Maxon::PersistentZeroResult Maxon::referenceCurrentPositionAs(
   // was not seen to finish.
   const auto settleOutcome = [&](const std::string& why) {
     persistentZeroSetHomingStart(false);
-    // No homing starts once the drive has the cleared start bit, which two new samples show. Only
-    // then is its reading in the frame it keeps, and safe to hold it at.
-    unsigned samples = 0;
-    auto newest = persistentZeroReading().getLastReadingTimePoint();
-    for (unsigned i = 0; i < 30 && samples < 2; ++i) {
-      persistentZeroSleepFor(std::chrono::milliseconds(1));
-      const auto at = persistentZeroReading().getLastReadingTimePoint();
-      if (at > newest) ++samples;
-      newest = at;
-    }
+    const auto newSamples = [this](unsigned wanted) {
+      auto newest = persistentZeroReading().getLastReadingTimePoint();
+      for (unsigned i = 0; i < 30 && wanted > 0; ++i) {
+        persistentZeroSleepFor(std::chrono::milliseconds(1));
+        const auto at = persistentZeroReading().getLastReadingTimePoint();
+        if (at > newest) --wanted;
+        newest = at;
+      }
+      return wanted == 0;
+    };
     out.reference = PersistentZeroResult::Reference::Unknown;
     out.detail = why + "; reference outcome is unknown";
-    if (samples < 2) return out;  // the drive went silent: it holds itself in HomingMode
-    const auto after = persistentZeroReading();
+    // After two samples the drive has the cleared start bit, and its frame no longer changes. A
+    // silent drive holds itself in HomingMode.
+    if (!newSamples(2)) return out;
+    int32_t homeReferenceNow = 0, position = 0;
+    const bool compared = homeReferenceKnown && persistentZeroReadHomeReference(homeReferenceNow);
+    // Process data can still be from the frame before; what the mailbox reads now is not. If one
+    // read was lost, no second one keeps a stop waiting.
+    auto after = persistentZeroReading();
+    if ((compared || !homeReferenceKnown) && persistentZeroReadActualPosition(position)) {
+      after = persistentZeroReading();
+      after.setActualJointPositionRAW(position);
+    } else {
+      if (!newSamples(2)) return out;
+      after = persistentZeroReading();
+    }
     if (enabled && after.getDriveState() == entryState) stageJvptAt(after.getActualJointPosition());
 
-    // Home Reference shows a new frame. If it is the same or unreadable, the position does, unless
-    // the two frames are so close that motion could explain it.
-    int32_t homeReferenceNow = 0;
-    const bool compared = homeReferenceKnown && persistentZeroReadHomeReference(homeReferenceNow);
+    // Home Reference shows a new frame. If it is the same, only a full turn can be between the two
+    // frames. If it is unreadable, the position decides, unless they are so close that motion could
+    // explain it.
     const int64_t now = after.getActualJointPositionRAW(), was = before.getActualJointPositionRAW();
-    const int64_t apart = std::llabs(homePosition - was);
-    const bool distinct = apart >= configuration_.positionEncoderResolution / 4;
+    const int64_t apart = std::llabs(homePosition - was), turn = configuration_.positionEncoderResolution;
+    const bool distinct = compared ? std::llabs(apart - turn) < turn / 4 : apart >= turn / 4;
     std::optional<bool> taken;
     if (compared && homeReferenceNow != homeReferenceBefore) taken = true;
     else if (compared && !distinct) taken = false;
@@ -1379,7 +1395,7 @@ Maxon::PersistentZeroResult Maxon::referenceCurrentPositionAs(
     // The drive now reports the requested reference at this physical spot, so
     // holding that value in the position loop is a no-motion handover.
     stageJvptAt(positionRad);
-    if (!displayedModeIs(ModeOfOperationEnum::CyclicJVPTMode)) {
+    if (!displayedModeIs(ModeOfOperationEnum::CyclicJVPTMode) && !cancelled()) {
       out.reference = PersistentZeroResult::Reference::Unknown;
       out.detail = "reference read back but the drive did not confirm CyclicJVPTMode on 0x6061";
       return out;
