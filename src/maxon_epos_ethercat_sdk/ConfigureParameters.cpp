@@ -658,6 +658,11 @@ bool Maxon::configParam() {
   configSuccess &= sdoVerifyWrite(OD_INDEX_HOME_OFFSET, 0x00, false,
                                   static_cast<int32_t>(0),
                                   configuration_.configRunSdoVerifyTimeout);
+  // Method 37 on an enabled drive first moves the axis by this distance (EPOS4 Firmware
+  // Specification, 3.5.3.11). It is saved with the parameters, so an earlier value may be left.
+  configSuccess &= sdoVerifyWrite(OD_INDEX_HOME_OFFSET_MOVE_DISTANCE, 0x00, false,
+                                  static_cast<int32_t>(0),
+                                  configuration_.configRunSdoVerifyTimeout);
 
 
 
