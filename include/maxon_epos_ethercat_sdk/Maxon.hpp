@@ -190,6 +190,10 @@ class Maxon : public ecat_master::EthercatDevice {
   // mailbox writes 0x1010:01; an enabled drive's configured gains are checked
   // without changing them.
   // One call is one attempt; callers must not retry an indeterminate result.
+  // A cancellation after the trigger doesn't undo it: the drive takes the reference in one step. The
+  // call then returns what the drive holds, as after a homing error or a timeout: Unknown only if the
+  // drive went silent, or if Home Reference (0x30B5:01) and its position don't settle it. It never leaves
+  // the drive a stiff target read before the homing had ended.
   // The frame is proven by the fresh homing-attained/referenced edge and Home
   // Position (0x30B0) still reading the requested value; the 0x6064 deltas are
   // reported, not judged.
